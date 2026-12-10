@@ -187,10 +187,23 @@
       } else if (err) throw err;
       prog(o, 92);
     }
+    const isNet = (e) => e && (e.code === 'NETWORK' || e.code === 'TIMEOUT');
+    /** rupload.facebook.com rejects browser CORS preflight, so from a web page a Reel upload can fail.
+     *  Then post the same vertical video through graph-video /videos (CORS-enabled); Facebook shows short vertical videos as Reels. */
+    async function fbVideoFallback(page, file, message, scheduleAt, o) {
+      const r = file.size > chunkThreshold ? await fbVideoChunked(page, file, message, scheduleAt, o) : await fbVideoSimple(page, file, message, scheduleAt, o);
+      r.fallback = 'video';
+      return r;
+    }
     async function fbReel(page, file, message, scheduleAt, o, publicCache) {
       const st = await graph(`${page.id}/video_reels`, { method: 'POST', token: page.token, params: { upload_phase: 'start' } });
       const videoId = st.video_id;
-      await rupload(st.upload_url || `https://rupload.facebook.com/video-upload/${deps.graphVersion || 'v23.0'}/${videoId}`, page, file, o, publicCache);
+      try {
+        await rupload(st.upload_url || `https://rupload.facebook.com/video-upload/${deps.graphVersion || 'v23.0'}/${videoId}`, page, file, o, publicCache);
+      } catch (e) {
+        if (!isNet(e)) throw e;
+        return fbVideoFallback(page, file, message, scheduleAt, o);
+      }
       const params = { upload_phase: 'finish', video_id: videoId, video_state: scheduleAt ? 'SCHEDULED' : 'PUBLISHED', description: message };
       if (scheduleAt) params.scheduled_publish_time = unix(scheduleAt);
       const fin = await graph(`${page.id}/video_reels`, { method: 'POST', token: page.token, params });
@@ -201,7 +214,8 @@
     async function fbStory(page, file, o, publicCache) {
       if (isVideo(file)) {
         const st = await graph(`${page.id}/video_stories`, { method: 'POST', token: page.token, params: { upload_phase: 'start' } });
-        await rupload(st.upload_url, page, file, o, publicCache);
+        try { await rupload(st.upload_url, page, file, o, publicCache); }
+        catch (e) { if (isNet(e)) throw new GraphError('Facebook video Stories cannot be uploaded from a web browser (Facebook blocks it). Post it as a Reel/Video, or use a photo Story.', 'STORY_VIDEO'); throw e; }
         const fin = await graph(`${page.id}/video_stories`, { method: 'POST', token: page.token, params: { upload_phase: 'finish', video_id: st.video_id } });
         prog(o, 100);
         return { objectId: fin.post_id || st.video_id, postId: fin.post_id || null, videoId: st.video_id };
