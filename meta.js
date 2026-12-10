@@ -22,8 +22,8 @@
   const emit = () => listeners.forEach((f) => { try { f(S); } catch (e) { console.error(e); } });
 
   const settings = () => DP.ls.get('settings', {});
-  const appId = () => String(settings().appId || C.APP_ID || '').trim();
-  const configId = () => String(settings().configId || C.CONFIG_ID || '').trim();
+  const appId = () => String(C.APP_ID || settings().appId || '').trim();   // built-in App ID wins, so users never see setup
+  const configId = () => String(C.APP_ID ? (C.CONFIG_ID || '') : (settings().configId || C.CONFIG_ID || '')).trim();
   const ver = () => C.GRAPH_VERSION || 'v23.0';
   const isDemo = () => !!ls.get('demo', false);
 

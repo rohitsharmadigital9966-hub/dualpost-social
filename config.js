@@ -2,9 +2,9 @@
  * APP_ID: your Meta (Facebook) App ID. Leave empty and enter it in Settings instead
  * (Settings wins over this constant). An App ID is public; never put an App SECRET here. */
 window.DPS_CONFIG = {
-  APP_ID: "",
+  APP_ID: "991455590408714",
   // Optional: Facebook Login for Business "Configuration ID". When set, login uses it instead of the scope list.
-  CONFIG_ID: "",
+  CONFIG_ID: "29403661762606813",
   GRAPH_VERSION: "v23.0",
   SCOPES: [
     "pages_show_list", "pages_read_engagement", "pages_manage_posts", "business_management",
