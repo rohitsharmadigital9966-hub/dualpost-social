@@ -101,7 +101,7 @@
       const dupe = DP.dupeInfo(p, list);
       return `<div class="g row${isSel ? ' sel' : ''}" data-id="${p.id}"${reorder ? ' draggable="true"' : ''}>
         <span class="m-cb${isSel ? ' on' : ''}" data-r="sel">${isSel ? '✓' : ''}</span>
-        <div class="fn">${reorder ? '<span class="grip">⠿</span>' : ''}${thumb(p)}<div><b title="${u.esc(p.title)}">${u.esc(p.title)}</b><span>${u.esc(metaLine(p))}</span>${dupe ? `<span class="dupe" title="${u.esc(dupe)}">⚠ ${u.esc(dupe)}</span>` : ''}</div></div>
+        <div class="fn">${reorder ? '<span class="grip">⠿</span>' : ''}${thumb(p)}<div><b title="${u.esc(p.title)}">${u.esc(p.title)}</b><span>${u.esc(metaLine(p))}</span>${DP.music ? DP.music.chip(p) : ''}${dupe ? `<span class="dupe" title="${u.esc(dupe)}">⚠ ${u.esc(dupe)}</span>` : ''}</div></div>
         <div><span data-r="type">${ui.kindChip(p.kind, p.kind === 'carousel' ? (p.fileMeta || []).length : 0)}</span><span class="auto">${p.kindAuto ? 'Auto-detected' : 'Set by you'}</span></div>
         <div class="cap" data-r="edit">${capCell(p)}</div>
         <div>${fcToggle}</div>
@@ -143,7 +143,7 @@
     </div>
     <div class="x-card tbl">
       <div class="tt"><h3>Posts</h3><span class="x-tiny">${selN ? selN + ' selected' : list.length ? 'Select rows to edit several at once' : ''}</span>
-        <div class="r"><button class="x-btn x-btn--sm" data-b="targets"${list.length ? '' : ' disabled'}>Set targets for ${selN ? 'selected' : 'all'}</button><button class="x-btn x-btn--sm" data-b="tags"${list.length ? '' : ' disabled'}>Apply hashtag set ▾</button><button class="x-btn x-btn--sm${reorder ? ' on' : ''}" data-b="reorder"${list.length > 1 ? '' : ' disabled'}>⇅ ${reorder ? 'Done' : 'Reorder'}</button></div></div>
+        <div class="r"><button class="x-btn x-btn--sm" data-b="targets"${list.length ? '' : ' disabled'}>Set targets for ${selN ? 'selected' : 'all'}</button><button class="x-btn x-btn--sm" data-b="tags"${list.length ? '' : ' disabled'}>Apply hashtag set ▾</button><button class="x-btn x-btn--sm" data-b="music"${list.some((p) => DP.music && DP.music.canMusic(p)) ? '' : ' disabled'}>♪ Song for ${selN ? 'selected' : 'all videos'}</button><button class="x-btn x-btn--sm${reorder ? ' on' : ''}" data-b="reorder"${list.length > 1 ? '' : ' disabled'}>⇅ ${reorder ? 'Done' : 'Reorder'}</button></div></div>
       <div class="g hd"><span class="m-cb ${hd}" data-b="selall">${hd === 'on' ? '✓' : hd === 'part' ? '–' : ''}</span><span>File</span><span>Type</span><span>Caption &amp; hashtags</span><span>1st comment</span><span>Post to</span><span>Scheduled</span><span>Status</span><span></span></div>
       ${list.length ? `<div class="rows" id="bk-rows">${rows}</div>` : `<div class="empty-drop" data-b="pick"><div><span class="di">+</span><b>Drop photos and videos here</b><span>or click to browse · MP4, MOV, WEBM, JPG, PNG, WEBP · many at once</span></div></div>`}
     </div>
@@ -177,6 +177,7 @@
       if (act === 'aiall') return aiAll();
       if (act === 'targets') { const ids = sel.size ? Array.from(sel) : store.batch().map((p) => p.id); return drawer.open(ids); }
       if (act === 'tags') return tagsMenu(b);
+      if (act === 'music') return DP.music.open(store.batch().filter((p) => !sel.size || sel.has(p.id)));
       if (act === 'reorder') { reorder = !reorder; return DP.app.render(); }
       if (act === 'drafts') return saveDrafts();
       if (act === 'go') return go();
@@ -268,6 +269,7 @@
     if (r === 'fc') { p.firstComment = !p.firstComment; store.save(p); return DP.app.render(); }
     if (r === 'targets') return drawer.open(sel.has(p.id) && sel.size > 1 ? Array.from(sel) : [p.id]);
     if (r === 'edit') return editPost(p);
+    if (r === 'music') { const many = sel.has(p.id) && sel.size > 1 ? store.batch().filter((o) => sel.has(o.id)) : [p]; return DP.music.open(many); }
     if (r === 'ai') { e.stopPropagation(); return aiOne(p); }
     if (r === 'type') return ui.menu(anchor, [{ header: 'Post as' }, ...kindOptions(p).map(([k, l]) => ({ label: (p.kind === k ? '✓ ' : '　') + l, onClick: () => setKind(p, k) }))]);
     if (r === 'more') {
@@ -276,6 +278,8 @@
         { label: '✎ Edit caption &amp; settings', onClick: () => editPost(p) },
         { label: '✦ Write caption with AI', onClick: () => aiOne(p), disabled: p.kind === 'story' },
         { label: '◉ Choose where to post', onClick: () => drawer.open([p.id]) },
+        DP.music && DP.music.canMusic(p) ? { label: p.music ? '♪ Change song' : '♪ Add song', onClick: () => DP.music.open([p]) } : null,
+        p.music ? { label: '♪ Remove song', onClick: () => DP.music.removeFromPost(p) } : null,
         p.kind === 'carousel' ? { label: '⊟ Split carousel into photos', onClick: () => splitCarousel(p) } : null,
         selImgs.length >= 2 ? { label: `⊞ Merge ${selImgs.length} selected images into a carousel`, onClick: () => { mergeCarousel(selImgs.slice(0, 10)); DP.app.render(); } } : null,
         { label: '⧉ Duplicate post', onClick: () => { const c = { ...JSON.parse(JSON.stringify(p)), id: u.uid('p'), order: p.order + 0.5 }; store.save(c); store.batch().forEach((o, i) => { o.order = i; store.save(o); }); DP.app.render(); } },
@@ -344,7 +348,7 @@
   async function go() {
     const list = store.batch(); if (!list.length) return;
     const st = meta.S.status;
-    if (st !== 'connected' && st !== 'demo') { ui.toast(st === 'no-app' ? 'Set up your Meta app first (card above).' : 'Connect your Facebook account first.', 'error'); return; }
+    if (st !== 'connected' && st !== 'demo' && !meta.S.pages.some(meta.pageReady)) { ui.toast(st === 'no-app' ? 'Set up your Meta app first (card above).' : 'Connect your Facebook account first.', 'error'); return; }
     const cfg = DP.batchCfg(); const now = Date.now(); const times = DP.batchTimes(list);
     if (cfg.mode === 'schedule' && times[0] < now + 60000) return ui.toast('The first post time is in the past. Pick a later time.', 'error');
     const bad = list.filter((p) => engine.validate(p).length);

@@ -28,6 +28,7 @@
     async remove(p, keepFiles) {
       posts.delete(p.id); saveQ.delete(p.id);
       await db.del('posts', p.id).catch(() => {});
+      if (!keepFiles && p.music && p.music.origFile) await db.del('files', p.music.origFile).catch(() => {});
       if (!keepFiles) for (const id of p.files || []) { if (!store.all().some((o) => (o.files || []).includes(id))) await db.del('files', id).catch(() => {}); }
     },
     async load() { const list = await db.all('posts'); list.forEach((p) => posts.set(p.id, p)); },
@@ -240,6 +241,7 @@
             rememberFingerprints(p);
             if (!Object.values(p.results).some((r) => ['failed', 'waiting', 'retry'].includes(r.status) || r.commentPending)) {
               for (const id of p.files || []) await db.del('files', id).catch(() => {});
+              if (p.music && p.music.origFile) await db.del('files', p.music.origFile).catch(() => {});
               p.files = []; p.filesRemoved = true;
             }
             const done = Object.values(p.results).filter((r) => r.status === 'done' || r.status === 'scheduled').length;

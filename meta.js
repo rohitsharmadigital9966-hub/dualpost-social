@@ -13,11 +13,16 @@
     auth: null,               // {userId, token, expiresAt, grantedScopes}
     user: ls.get('user', null),
     pages: ls.get('pages', []), // [{id,name,category,followers,picture,tasks,ig:{...}|null,missing?}]
-    tokens: {},               // pageId -> page access token (memory only)
+    tokens: loadTokens(),     // pageId -> page access token (this tab only: memory + sessionStorage)
+    tokenExp: {},             // fb user id -> when its page tokens expire
+    profiles: ls.get('profiles', []), // Facebook accounts used in this browser [{id,name,picture,lastLogin}]
     lastSync: ls.get('lastSync', 0),
     status: 'unknown',        // unknown | no-app | signed-out | connected | demo | error
     error: null,
   };
+  function loadTokens() { try { const j = JSON.parse(sessionStorage.getItem('dps.tokens') || '{}'); return j.t || {}; } catch (_) { return {}; } }
+  function keepTokens() { try { sessionStorage.setItem('dps.tokens', JSON.stringify({ t: S.tokens, e: S.tokenExp })); } catch (_) {} }
+  try { S.tokenExp = JSON.parse(sessionStorage.getItem('dps.tokens') || '{}').e || {}; } catch (_) {}
   const listeners = new Set();
   const emit = () => listeners.forEach((f) => { try { f(S); } catch (e) { console.error(e); } });
 
@@ -129,8 +134,23 @@
     emit();
     return true;
   }
+  /** Step 1 of adding another Facebook account: sign out of the current one but keep its Pages + tokens in this tab. */
+  async function switchAccount() {
+    if (isDemo()) return;
+    await loadSdk();
+    await new Promise((res) => { let done = false; const fin = () => { if (!done) { done = true; res(); } }; try { window.FB.logout(fin); } catch (_) { fin(); } setTimeout(fin, 4000); });
+    S.auth = null; S.status = 'signed-out'; S.error = 'Now click "Continue with Facebook" and log in with the other Facebook account. Pages from your other accounts stay connected in this tab.';
+    emit();
+  }
+  function removeProfile(id) {
+    S.profiles = S.profiles.filter((p) => p.id !== id); ls.set('profiles', S.profiles);
+    S.pages.filter((p) => p.owner === id).forEach((p) => delete S.tokens[p.id]);
+    S.pages = S.pages.filter((p) => p.owner !== id); ls.set('pages', S.pages); delete S.tokenExp[id]; keepTokens(); emit();
+  }
+  /** Is this Page usable right now (token in this tab and not expired)? */
+  function pageReady(p) { if (isDemo()) return true; if (!S.tokens[p.id]) return false; const exp = S.tokenExp[p.owner]; return !exp || exp > Date.now() + 60000; }
   async function logout() {
-    S.auth = null; S.tokens = {}; S.status = isDemo() ? 'demo' : (appId() ? 'signed-out' : 'no-app');
+    S.auth = null; S.tokens = {}; S.tokenExp = {}; keepTokens(); S.status = isDemo() ? 'demo' : (appId() ? 'signed-out' : 'no-app');
     try { if (window.FB && !isDemo()) window.FB.logout(() => {}); } catch (_) {}
     emit();
   }
@@ -138,11 +158,11 @@
   async function ensureFresh(force) {
     if (isDemo()) return true;
     if (!appId()) return false;
-    if (!force && S.auth && S.auth.expiresAt - Date.now() > 10 * 60 * 1000 && Object.keys(S.tokens).length) return true;
+    if (!force && S.auth && S.auth.expiresAt - Date.now() > 10 * 60 * 1000 && S.pages.some((p) => p.owner === S.auth.userId && S.tokens[p.id])) return true;
     try {
       await loadSdk();
       const r = await status(true);
-      if (r.status !== 'connected') { S.status = 'signed-out'; emit(); return false; }
+      if (r.status !== 'connected') { S.status = 'signed-out'; emit(); return S.pages.some(pageReady); }
       setAuth(r.authResponse); S.status = 'connected';
       await syncAccounts();
       return true;
@@ -175,14 +195,16 @@
         }
       }
     } catch (_) {}
-    const prev = new Map(S.pages.map((p) => [p.id, p]));
+    const owner = me.id;
+    const others = S.pages.filter((p) => p.owner && p.owner !== owner && !raw.some((x) => x.id === p.id));
+    const prev = new Map(S.pages.filter((p) => !others.includes(p)).map((p) => [p.id, p]));
     const seen = new Set();
-    S.tokens = {};
+    prev.forEach((p, id) => { delete S.tokens[id]; });
     const pages = raw.map((p) => {
       seen.add(p.id); S.tokens[p.id] = p.access_token;
       const ig = p.instagram_business_account;
       return {
-        id: p.id, name: p.name, category: p.category || '', tasks: p.tasks || [],
+        id: p.id, name: p.name, category: p.category || '', tasks: p.tasks || [], owner, ownerName: me.name,
         followers: p.followers_count || p.fan_count || 0,
         picture: p.picture && p.picture.data && p.picture.data.url,
         canPost: !p.tasks || !p.tasks.length || p.tasks.includes('CREATE_CONTENT') || p.tasks.includes('MANAGE'),
@@ -191,7 +213,11 @@
     });
     // Keep Pages we knew before but no longer have access to, flagged for reconnect.
     prev.forEach((p, id) => { if (!seen.has(id)) pages.push({ ...p, missing: true }); });
-    S.pages = pages; S.lastSync = Date.now();
+    S.pages = pages.concat(others); S.lastSync = Date.now();
+    if (S.auth) S.tokenExp[owner] = S.auth.expiresAt;
+    const prof = { id: owner, name: me.name, picture: S.user.picture, lastLogin: Date.now(), pages: pages.length };
+    S.profiles = [prof].concat(S.profiles.filter((x) => x.id !== owner)); ls.set('profiles', S.profiles);
+    keepTokens();
     ls.set('pages', pages); ls.set('user', S.user); ls.set('lastSync', S.lastSync);
     emit();
     return pages;
@@ -202,11 +228,11 @@
   function lookup(key) {
     const [kind, id] = String(key).split(':');
     if (kind === 'fb') {
-      const p = S.pages.find((x) => x.id === id && !x.missing);
+      const p = S.pages.find((x) => x.id === id && !x.missing && pageReady(x));
       const token = S.tokens[id] || (isDemo() ? 'demo' : null);
       return p && token ? { page: { id, token, name: p.name } } : null;
     }
-    const p = S.pages.find((x) => x.ig && x.ig.id === id && !x.missing);
+    const p = S.pages.find((x) => x.ig && x.ig.id === id && !x.missing && pageReady(x));
     const token = p && (S.tokens[p.id] || (isDemo() ? 'demo' : null));
     return p && token ? { ig: { id, token, username: p.ig.username }, page: { id: p.id, token, name: p.name } } : null;
   }
@@ -270,7 +296,7 @@
 
   DP.meta = {
     S, on: (f) => { listeners.add(f); return () => listeners.delete(f); }, emit,
-    init, login, logout, ensureFresh, syncAccounts, forgetPage, missingScopes,
+    init, login, logout, switchAccount, removeProfile, pageReady, ensureFresh, syncAccounts, forgetPage, missingScopes,
     graph, fetchRaw, lookup, igAccounts, targetInfo, appId, isDemo, installId,
     uploadPublic, deletePublic, cleanupLeftovers, toJpeg, xhr,
   };

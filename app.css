@@ -212,3 +212,20 @@ button.tchip{cursor:pointer;padding:2px 9px;color:#b9a6ff;background:#1c1830;bor
 button.tchip:hover{color:#fff}
 .qrow .tl{align-content:center}
 .dr.still,.ov.still{animation:none}
+/* music */
+.fn div span.mus{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:999px;border:1px dashed #4a4a55;color:#b9a6ff;font-size:11px;cursor:pointer;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fn div span.mus:hover{border-color:#b9a6ff}
+.fn div span.mus.on{border-style:solid;border-color:#6b4fd8;background:#2a2040;color:#e5dcff}
+.fn div span.mus.run{border-style:solid;color:#ffd43b;cursor:default}
+.mus-m .row2{display:flex;gap:8px}.mus-m .row2 select{flex:1}
+.mus-m .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.sgl{max-height:200px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.sg{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid #2c2c35;border-radius:10px}
+.sg b{flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sg span{font-size:11.5px;color:#8e8e93}
+/* multi-account */
+.x-card.prof{padding:12px 14px;margin-bottom:12px}
+.prof .ph{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.prof .pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.prof .pi{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #2c2c35;border-radius:12px}
+.prof .pi.on{border-color:#2b8a3e}
+.prof .pi>div{flex:1;min-width:0}.prof .pi b{display:block;font-size:13px}.prof .pi span{font-size:11.5px;color:#8e8e93}
